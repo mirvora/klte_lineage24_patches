@@ -1,0 +1,12 @@
+diff --git a/Android.bp b/Android.bp
+index 869896a..c95ae2c 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -1,6 +1,7 @@
+ soong_namespace {
+     imports: [
+         "hardware/google/pixel",
++        "hardware/google/pixel/usb",
+         "hardware/google/interfaces",
+     ],
+ }
