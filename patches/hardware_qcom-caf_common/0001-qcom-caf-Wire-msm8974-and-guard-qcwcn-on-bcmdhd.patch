@@ -1,0 +1,39 @@
+diff --git a/BoardConfigQcom.mk b/BoardConfigQcom.mk
+index cc99a31..ab13c67 100644
+--- a/BoardConfigQcom.mk
++++ b/BoardConfigQcom.mk
+@@ -435,7 +435,12 @@ ifneq ($(filter $(QSSI_SUPPORTED_PLATFORMS),$(TARGET_BOARD_PLATFORM)),)
+     endif
+     $(call soong_config_set,qtidisplay,headers_namespace,vendor/qcom/opensource/commonsys-intf/display)
+ else
+-    $(call soong_config_set,qtidisplay,headers_namespace,$(QCOM_SOONG_NAMESPACE)/display)
++    ifeq ($(TARGET_BOARD_PLATFORM),msm8974)
++        PRODUCT_SOONG_NAMESPACES += vendor/qcom/opensource/commonsys-intf/display
++        $(call soong_config_set,qtidisplay,headers_namespace,vendor/qcom/opensource/commonsys-intf/display)
++    else
++        $(call soong_config_set,qtidisplay,headers_namespace,$(QCOM_SOONG_NAMESPACE)/display)
++    endif
+ endif
+ 
+ # Add data-ipa-cfg-mgr to PRODUCT_SOONG_NAMESPACES if needed
+@@ -477,9 +482,11 @@ else
+ endif
+ 
+ # Add wlan to PRODUCT_SOONG_NAMESPACES
++ifneq ($(BOARD_WLAN_DEVICE),bcmdhd)
+ PRODUCT_SOONG_NAMESPACES += \
+     hardware/qcom-caf/wlan \
+     hardware/qcom-caf/wlan/qcwcn
++endif
+ 
+ # Verified Boot
+ BOARD_AVB_SYSTEM_ADD_HASHTREE_FOOTER_ARGS += --hash_algorithm sha256
+diff --git a/qcom_boards.mk b/qcom_boards.mk
+index 9428096..3418e4c 100644
+--- a/qcom_boards.mk
++++ b/qcom_boards.mk
+@@ -46,3 +46,4 @@ QCOM_BOARD_PLATFORMS += sun
+ 
+ # UM 6.12
+ QCOM_BOARD_PLATFORMS += canoe
++QCOM_BOARD_PLATFORMS += msm8974
