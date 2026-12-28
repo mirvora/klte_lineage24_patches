@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ $# -ne 1 ]; then
+  echo "Usage: $0 <path-to-lineage-24.0-root>"
+  exit 1
+fi
+
+TOP="$(cd "$1" && pwd)"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+
+echo "==> Applying bionic patches..."
+git -C "$TOP/bionic" apply "$HERE/patches/bionic/0001-linker-Add-LD_SHIM_LIBS-and-SDK_VERSION_OVERRIDES.patch"
+git -C "$TOP/bionic" apply "$HERE/patches/bionic/0002-arc4random-Fallback-to-pthread_atfork-on-EINVAL.patch"
+
+echo "==> Applying system/tools/mkbootimg patch..."
+git -C "$TOP/system/tools/mkbootimg" apply "$HERE/patches/system_tools_mkbootimg/0001-mkbootimg-Restore-Qualcomm-v0-dt-support.patch"
+
+echo "==> Installing hardware/libhardware/include_all/hardware/display_defs.h..."
+cp "$HERE/patches/hardware_libhardware/include_all/hardware/display_defs.h" \
+   "$TOP/hardware/libhardware/include_all/hardware/display_defs.h"
+ln -sf ../../include_all/hardware/display_defs.h \
+   "$TOP/hardware/libhardware/include/hardware/display_defs.h"
+
+echo "==> Applying hardware/qcom-caf/common patch & msm8974 Android.bp symlink..."
+git -C "$TOP/hardware/qcom-caf/common" apply "$HERE/patches/hardware_qcom-caf_common/0001-qcom-caf-Wire-msm8974-and-guard-qcwcn-on-bcmdhd.patch"
+ln -sf ../common/os_pickup_qssi.bp "$TOP/hardware/qcom-caf/msm8974/Android.bp"
+
+echo "==> Applying hardware/samsung patch & mkbootimg.mk..."
+git -C "$TOP/hardware/samsung" apply "$HERE/patches/hardware_samsung/0001-samsung-Add-hardware-google-pixel-usb-import.patch"
+cp "$HERE/patches/hardware_samsung/mkbootimg.mk" "$TOP/hardware/samsung/mkbootimg.mk"
+
+echo "==> Applying device/qcom/sepolicy-legacy-um patch..."
+git -C "$TOP/device/qcom/sepolicy-legacy-um" apply "$HERE/patches/device_qcom_sepolicy-legacy-um/0001-sepolicy-legacy-um-Enable-msm8974-platform.patch"
+
+echo "All klte LineageOS 24.0 patches applied cleanly."
