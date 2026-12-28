@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+  <!-- Remove conflicting AOSP Samsung NFC and legacy BPF/Core/Connectivity -->
+  <remove-project name="platform/hardware/samsung/nfc" />
+  <remove-project name="LineageOS/android_packages_modules_Connectivity" />
+  <remove-project name="LineageOS/android_system_bpf" />
+  <remove-project name="LineageOS/android_system_core" />
+
+  <!-- Legacy kernel (3.4) BPF/Core/Connectivity compatibility -->
+  <project path="packages/modules/Connectivity" name="mirvora/android_packages_modules_Connectivity" remote="github" revision="lineage-24.0" />
+  <project path="system/bpf" name="mirvora/android_system_bpf" remote="github" revision="lineage-24.0" />
+  <project path="system/core" name="mirvora/android_system_core" remote="github" revision="lineage-24.0" />
+
+  <!-- Samsung Galaxy S5 (klte / msm8974) device trees and Linux 3.4.113 + BakaSU kernel -->
+  <project path="device/samsung/klte" name="mirvora/android_device_samsung_klte" remote="github" revision="lineage-24.0" />
+  <project path="device/samsung/msm8974-common" name="mirvora/android_device_samsung_msm8974-common" remote="github" revision="lineage-24.0" />
+  <project path="kernel/samsung/msm8974" name="mirvora/android_kernel_samsung_msm8974" remote="github" revision="lineage-24.0" />
+
+  <!-- MSM8974 CAF HALs, Samsung HALs, TimeKeep, dtbToolLineage, and GCC 4.9 -->
+  <project path="hardware/qcom-caf/msm8974/audio" name="LineageOS-UL/android_hardware_qcom_audio" remote="github" revision="lineage-21.0-caf-msm8974" />
+  <project path="hardware/qcom-caf/msm8974/display" name="LineageOS-UL/android_hardware_qcom_display" remote="github" revision="lineage-21.0-caf-msm8974" />
+  <project path="hardware/qcom-caf/msm8974/media" name="LineageOS-UL/android_hardware_qcom_media" remote="github" revision="lineage-21.0-caf-msm8974" />
+  <project path="hardware/samsung" name="LineageOS/android_hardware_samsung" remote="github" revision="lineage-23.2" />
+  <project path="hardware/sony/timekeep" name="LineageOS/android_hardware_sony_timekeep" remote="github" revision="lineage-24.0" />
+  <project path="system/tools/dtbtool" name="LineageOS/android_system_tools_dtbtool" remote="github" revision="lineage-20.0" />
+  <project path="prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9" name="LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9" remote="github" revision="lineage-19.1" />
+</manifest>
