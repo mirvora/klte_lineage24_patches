@@ -1,0 +1,49 @@
+diff --git a/libc/upstream-openbsd/android/include/arc4random.h b/libc/upstream-openbsd/android/include/arc4random.h
+--- a/libc/upstream-openbsd/android/include/arc4random.h
++++ b/libc/upstream-openbsd/android/include/arc4random.h
+@@ -20,12 +20,17 @@
+  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+  */
+ 
++#include <errno.h>
+ #include <pthread.h>
++#include <string.h>
+ #include <sys/mman.h>
+ #include <sys/prctl.h>
+ 
+ #include <async_safe/log.h>
+ 
++static void* g_arc4random_wipe_ptr = NULL;
++static size_t g_arc4random_wipe_size = 0;
++
+ static pthread_mutex_t g_arc4random_mutex = PTHREAD_MUTEX_INITIALIZER;
+ 
+ void arc4random_mutex_lock() {
+@@ -45,6 +50,12 @@ static inline void _rs_forkdetect(void) {
+   // Not needed thanks to the MADV_WIPEONFORK below.
+ }
+ 
++static void _rs_forkhandler(void) {
++  if (g_arc4random_wipe_ptr != NULL) {
++    memset(g_arc4random_wipe_ptr, 0, g_arc4random_wipe_size);
++  }
++}
++
+ static inline int _rs_allocate(struct _rs** rsp, struct _rsx** rsxp) {
+   // OpenBSD's arc4random_linux.h allocates two separate mappings, but for
+   // themselves they just allocate both structs into one mapping like this.
+@@ -61,7 +72,13 @@ static inline int _rs_allocate(struct _rs** rsp, struct _rsx** rsxp) {
+ 
+   // Equivalent to OpenBSD's minherit(MAP_INHERIT_ZERO).
+   if (madvise(p, size, MADV_WIPEONFORK) == -1) {
+-    async_safe_fatal("arc4random data MADV_WIPEONFORK failed: %m");
++    if (errno == EINVAL) {
++      g_arc4random_wipe_ptr = p;
++      g_arc4random_wipe_size = size;
++      pthread_atfork(NULL, NULL, _rs_forkhandler);
++    } else {
++      async_safe_fatal("arc4random data MADV_WIPEONFORK failed: %m");
++    }
+   }
+ 
+   // Give the allocation a name to make tombstones more intelligible.

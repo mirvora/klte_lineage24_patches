@@ -1,0 +1,85 @@
+diff --git a/linker/Android.bp b/linker/Android.bp
+index 8412dfa62..4343024a8 100644
+--- a/linker/Android.bp
++++ b/linker/Android.bp
+@@ -108,6 +108,12 @@ cc_defaults {
+     cflags: linker_common_flags + select(release_flag("RELEASE_DEPRECATE_RUNTIME_APEX"), {
+         true: ["-DRELEASE_DEPRECATE_RUNTIME_APEX"],
+         default: [],
++    }) + select(soong_config_variable("bionic", "ld_shim_libs"), {
++        any @ value: ["-DLD_SHIM_LIBS=" + value],
++        default: [],
++    }) + select(soong_config_variable("bionic", "sdk_version_overrides"), {
++        any @ value: ["-DSDK_VERSION_OVERRIDES=" + value],
++        default: [],
+     }),
+     asflags: linker_common_flags,
+ 
+diff --git a/linker/linker.cpp b/linker/linker.cpp
+index 05f1a469c..bd000e553 100644
+--- a/linker/linker.cpp
++++ b/linker/linker.cpp
+@@ -1303,6 +1303,34 @@ static bool load_library(android_namespace_t* ns,
+   }
+ #endif
+ 
++#ifdef LD_SHIM_LIBS
++  {
++    static const std::vector<std::pair<std::string, std::string>> kShims = []() {
++      std::vector<std::pair<std::string, std::string>> res;
++      for (const auto& entry : android::base::Split(LD_SHIM_LIBS, ":")) {
++        auto parts = android::base::Split(entry, "|");
++        if (parts.size() == 2 && !parts[0].empty() && !parts[1].empty()) {
++          res.emplace_back(std::move(parts[0]), std::move(parts[1]));
++        }
++      }
++      return res;
++    }();
++    auto matches_target = [](const std::string& pattern, const std::string& path) -> bool {
++      if (pattern == path) return true;
++      if (pattern.rfind("/system/", 0) == 0 && pattern.substr(7) == path) return true;
++      if (path.rfind("/system/", 0) == 0 && path.substr(7) == pattern) return true;
++      return false;
++    };
++    for (const auto& [target_path, shim_name] : kShims) {
++      if (matches_target(target_path, realpath) && realpath.find(shim_name) == std::string::npos) {
++        LD_LOG(kLogDlopen, "load_library(ns=%s, task=%s): Adding SHIM task: %s",
++               ns->get_name(), task->get_name(), shim_name.c_str());
++        load_tasks->push_back(LoadTask::create(shim_name.c_str(), si, ns, task->get_readers_map()));
++      }
++    }
++  }
++#endif
++
+   for (const ElfW(Dyn)* d = elf_reader.dynamic(); d->d_tag != DT_NULL; ++d) {
+     if (d->d_tag == DT_NEEDED) {
+       const char* name = fix_dt_needed(elf_reader.get_string(d->d_un.d_val), elf_reader.name());
+@@ -3756,7 +3784,27 @@ std::vector<android_namespace_t*> init_default_namespaces(const char* executable
+     }
+   }
+ 
+-  set_application_target_sdk_version(config->target_sdk_version());
++  uint32_t target_sdk = config->target_sdk_version();
++#ifdef SDK_VERSION_OVERRIDES
++  {
++    static const std::string kSdkOverrides = SDK_VERSION_OVERRIDES;
++    if (!kSdkOverrides.empty() && executable_path != nullptr) {
++      std::string exec_str(executable_path);
++      for (const auto& entry : android::base::Split(kSdkOverrides, " ")) {
++        auto parts = android::base::Split(entry, "=");
++        if (parts.size() != 2) continue;
++        bool matched = (parts[0] == exec_str) ||
++                       (parts[0].rfind("/system/", 0) == 0 && parts[0].substr(7) == exec_str) ||
++                       (exec_str.rfind("/system/", 0) == 0 && exec_str.substr(7) == parts[0]);
++        if (matched) {
++          target_sdk = static_cast<uint32_t>(strtoul(parts[1].c_str(), nullptr, 10));
++          break;
++        }
++      }
++    }
++  }
++#endif
++  set_application_target_sdk_version(target_sdk);
+ 
+   std::vector<android_namespace_t*> created_namespaces;
+   created_namespaces.reserve(namespaces.size());
