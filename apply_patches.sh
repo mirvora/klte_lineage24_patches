@@ -12,6 +12,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 echo "==> Applying bionic patches..."
 git -C "$TOP/bionic" apply "$HERE/patches/bionic/0001-linker-Add-LD_SHIM_LIBS-and-SDK_VERSION_OVERRIDES.patch"
 git -C "$TOP/bionic" apply "$HERE/patches/bionic/0002-arc4random-Fallback-to-pthread_atfork-on-EINVAL.patch"
+git -C "$TOP/bionic" apply "$HERE/patches/bionic/0003-spawn-Fall-back-when-close_range-returns-ENOSYS.patch"
 
 echo "==> Applying system/tools/mkbootimg patch..."
 git -C "$TOP/system/tools/mkbootimg" apply "$HERE/patches/system_tools_mkbootimg/0001-mkbootimg-Restore-Qualcomm-v0-dt-support.patch"
@@ -35,5 +36,10 @@ git -C "$TOP/device/qcom/sepolicy-legacy-um" apply "$HERE/patches/device_qcom_se
 
 echo "==> Applying system/core cgroup v1 fallback patch..."
 git -C "$TOP/system/core" apply "$HERE/patches/system_core/0001-libprocessgroup-Fall-back-to-cgroup-v1-when-cgroup2-missing.patch"
+
+if [ -d "$TOP/vendor/gapps/arm" ]; then
+  echo "==> Applying vendor/gapps arm EROFS APEX unpack patch..."
+  git -C "$TOP/vendor/gapps" apply "$HERE/patches/vendor_gapps/0001-arm-Unpack-gmssystem-EROFS-APEX-to-priv-app-for-legacy-kernels.patch"
+fi
 
 echo "All klte LineageOS 24.0 patches applied cleanly."
