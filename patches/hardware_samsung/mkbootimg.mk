@@ -52,9 +52,28 @@ $(INSTALLED_BOOTIMAGE_TARGET): $(MKBOOTIMG) $(INTERNAL_BOOTIMAGE_FILES) $(BOOTIM
 	$(hide) $(call assert-max-image-size,$@,$(BOARD_BOOTIMAGE_PARTITION_SIZE),raw)
 	@echo "Made boot image: $@"
 
-$(INSTALLED_RECOVERYIMAGE_TARGET): $(MKBOOTIMG) $(recovery_ramdisk) $(recovery_kernel) $(RECOVERYIMAGE_EXTRA_DEPS)
+$(INSTALLED_RECOVERYIMAGE_TARGET): $(MKBOOTIMG) $(MKBOOTFS) $(recovery_ramdisk) $(recovery_kernel) $(RECOVERYIMAGE_EXTRA_DEPS)
 	@echo "----- Making recovery image ------"
+ifeq ($(strip $(TARGET_DISABLE_FASTBOOTD)),true)
+	$(hide) rm -rf $(PRODUCT_OUT)/recovery_trim && cp -a $(TARGET_RECOVERY_ROOT_OUT) $(PRODUCT_OUT)/recovery_trim
+	$(hide) rm -f $(PRODUCT_OUT)/recovery_trim/system/bin/fastbootd \
+		$(PRODUCT_OUT)/recovery_trim/res/images/fastbootd.png \
+		$(PRODUCT_OUT)/recovery_trim/system/lib/android.hardware.fastboot@1.1.so \
+		$(PRODUCT_OUT)/recovery_trim/system/lib/android.hardware.fastboot-V1-ndk.so \
+		$(PRODUCT_OUT)/recovery_trim/system/bin/nano \
+		$(PRODUCT_OUT)/recovery_trim/system/lib/libncurses_recovery.so \
+		$(PRODUCT_OUT)/recovery_trim/system/bin/mkfs.erofs \
+		$(PRODUCT_OUT)/recovery_trim/system/bin/fsck.erofs \
+		$(PRODUCT_OUT)/recovery_trim/system/bin/dump.erofs \
+		$(PRODUCT_OUT)/recovery_trim/system/bin/sload_f2fs \
+		$(PRODUCT_OUT)/recovery_trim/system/bin/fsck.f2fs \
+		$(PRODUCT_OUT)/recovery_trim/system/bin/make_f2fs
+	$(hide) $(MKBOOTFS) -d $(TARGET_OUT) $(PRODUCT_OUT)/recovery_trim | xz -f -c --check=crc32 --lzma2=dict=16MiB > $(PRODUCT_OUT)/ramdisk-recovery-trimmed.img
+	$(hide) rm -rf $(PRODUCT_OUT)/recovery_trim
+	$(hide) $(MKBOOTIMG) $(patsubst $(recovery_ramdisk),$(PRODUCT_OUT)/ramdisk-recovery-trimmed.img,$(INTERNAL_RECOVERYIMAGE_ARGS)) $(INTERNAL_MKBOOTIMG_VERSION_ARGS) $(BOARD_MKBOOTIMG_ARGS) --output $@
+else
 	$(hide) $(MKBOOTIMG) $(INTERNAL_RECOVERYIMAGE_ARGS) $(INTERNAL_MKBOOTIMG_VERSION_ARGS) $(BOARD_MKBOOTIMG_ARGS) --output $@
+endif
 	$(hide) echo -n "SEANDROIDENFORCE" >> $@
 	$(hide) $(call assert-max-image-size,$@,$(BOARD_RECOVERYIMAGE_PARTITION_SIZE),raw)
 	@echo "Made recovery image: $@"
