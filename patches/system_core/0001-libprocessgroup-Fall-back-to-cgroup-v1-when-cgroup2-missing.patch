@@ -1,0 +1,76 @@
+diff --git a/libprocessgroup/cgroup_map.cpp b/libprocessgroup/cgroup_map.cpp
+index 32bef13..d6a351f 100644
+--- a/libprocessgroup/cgroup_map.cpp
++++ b/libprocessgroup/cgroup_map.cpp
+@@ -111,6 +111,10 @@ bool CgroupControllerWrapper::GetTaskGroup(pid_t tid, std::string* group) const
+         cg_tag = StringPrintf(":%s:", name());
+     }
+     size_t start_pos = content.find(cg_tag);
++    if (start_pos == std::string::npos && version() == 2) {
++        cg_tag = ":name=android:";
++        start_pos = content.find(cg_tag);
++    }
+     if (start_pos == std::string::npos) {
+         return false;
+     }
+diff --git a/libprocessgroup/processgroup.cpp b/libprocessgroup/processgroup.cpp
+index 7648c21..a09cf17 100644
+--- a/libprocessgroup/processgroup.cpp
++++ b/libprocessgroup/processgroup.cpp
+@@ -592,6 +592,31 @@ int KillProcessGroup(
+     const std::string eventsfile = cgroup_v2_path + '/' + PROCESSGROUP_CGROUP_EVENTS_FILE;
+     android::base::unique_fd events_fd(open(eventsfile.c_str(), O_RDONLY));
+     if (events_fd.get() == -1) {
++        if (errno == ENOENT && access(cgroup_v2_path.c_str(), F_OK) == 0) {
++            // Legacy cgroup v1 fallback without cgroup.events: retry signalling and removing
++            // the cgroup directory until it becomes empty or the deadline expires.
++            int ret = 0;
++            do {
++                ret = RemoveCgroup(hierarchy_root_path.c_str(), uid, initialPid, true);
++                if (ret == 0 || errno != EBUSY) break;
++                sendSignalToProcessGroup(uid, initialPid, signal);
++                if (once) break;
++                const auto now = std::chrono::steady_clock::now();
++                if (now >= until) break;
++                std::this_thread::sleep_for(std::min(5ms, toMillisec(until - now)));
++            } while (true);
++
++            if (isMemoryCgroupSupported() && UsePerAppMemcg()) {
++                std::string memcg_apps_path;
++                if (CgroupGetMemcgAppsPath(&memcg_apps_path) &&
++                    (ret = RemoveCgroup(memcg_apps_path.c_str(), uid, initialPid, false)) < 0) {
++                    const auto memcg_v1_cgroup_path =
++                            ConvertUidPidToPath(memcg_apps_path.c_str(), uid, initialPid, false);
++                    PLOG(ERROR) << "Unable to remove memcg v1 cgroup " << memcg_v1_cgroup_path;
++                }
++            }
++            return ret;
++        }
+         PLOG(WARNING) << "Error opening " << eventsfile << " for KillProcessGroup";
+         return -1;
+     }
+diff --git a/libprocessgroup/setup/cgroup_map_write.cpp b/libprocessgroup/setup/cgroup_map_write.cpp
+index 8861d84..2642bf5 100644
+--- a/libprocessgroup/setup/cgroup_map_write.cpp
++++ b/libprocessgroup/setup/cgroup_map_write.cpp
+@@ -153,8 +153,18 @@ static bool MountV2CgroupController(const CgroupDescriptor& descriptor) {
+         LOG(INFO) << "Mounting memcg with memory_recursiveprot failed. Retrying without.";
+         if (mount("none", controller->path(), "cgroup2", MS_NODEV | MS_NOEXEC | MS_NOSUID,
+                   nullptr) < 0) {
+-            PLOG(ERROR) << "Failed to mount cgroup v2";
+-            return IsOptionalController(controller);
++            if (errno == ENODEV) {
++                LOG(WARNING) << "cgroup v2 not supported by kernel; falling back to cgroup v1 "
++                             << "named hierarchy at " << controller->path();
++                if (mount("none", controller->path(), "cgroup", MS_NODEV | MS_NOEXEC | MS_NOSUID,
++                          "none,name=android") < 0) {
++                    PLOG(ERROR) << "Failed to mount fallback cgroup v1 hierarchy";
++                    return IsOptionalController(controller);
++                }
++            } else {
++                PLOG(ERROR) << "Failed to mount cgroup v2";
++                return IsOptionalController(controller);
++            }
+         }
+     }
+ 

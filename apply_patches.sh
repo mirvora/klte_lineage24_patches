@@ -33,4 +33,7 @@ cp "$HERE/patches/hardware_samsung/mkbootimg.mk" "$TOP/hardware/samsung/mkbootim
 echo "==> Applying device/qcom/sepolicy-legacy-um patch..."
 git -C "$TOP/device/qcom/sepolicy-legacy-um" apply "$HERE/patches/device_qcom_sepolicy-legacy-um/0001-sepolicy-legacy-um-Enable-msm8974-platform.patch"
 
+echo "==> Applying system/core cgroup v1 fallback patch..."
+git -C "$TOP/system/core" apply "$HERE/patches/system_core/0001-libprocessgroup-Fall-back-to-cgroup-v1-when-cgroup2-missing.patch"
+
 echo "All klte LineageOS 24.0 patches applied cleanly."
