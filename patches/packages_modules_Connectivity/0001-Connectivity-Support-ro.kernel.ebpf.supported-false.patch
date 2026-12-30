@@ -1,0 +1,326 @@
+diff --git a/bpf/loader/NetBpfLoad.cpp b/bpf/loader/NetBpfLoad.cpp
+index efd142b..4e1d98b 100644
+--- a/bpf/loader/NetBpfLoad.cpp
++++ b/bpf/loader/NetBpfLoad.cpp
+@@ -68,6 +68,7 @@
+ 
+ using android::base::borrowed_fd;
+ using android::base::GetIntProperty;
++using android::base::GetBoolProperty;
+ using android::base::GetProperty;
+ using android::base::InitLogging;
+ using android::base::KernelLogger;
+@@ -1554,6 +1555,15 @@ static int doLoad(char** argv, char * const envp[]) {
+         return 2;
+     }
+ 
++    if (!GetBoolProperty("ro.kernel.ebpf.supported", true)) {
++        ALOGW("eBPF not supported (ro.kernel.ebpf.supported=false); skipping BPF load.");
++        if (!SetProperty("bpf.progs_loaded", "1")) {
++            ALOGE("Failed to set bpf.progs_loaded property to 1.");
++            return 44;
++        }
++        return 0;
++    }
++
+     // both S and T require kernel 4.9 (and eBpf support)
+     // (this also guarantees 'kernelVer' isn't an invalid uninitialized 0)
+     if (!isAtLeastKernelVersion(4, 9)) {
+diff --git a/bpf/netd/BpfHandler.cpp b/bpf/netd/BpfHandler.cpp
+index 6641ef5..e3f9652 100644
+--- a/bpf/netd/BpfHandler.cpp
++++ b/bpf/netd/BpfHandler.cpp
+@@ -21,6 +21,7 @@
+ #include <linux/bpf.h>
+ #include <inttypes.h>
+ 
++#include <android-base/properties.h>
+ #include <android-base/result.h>
+ #include <android-base/unique_fd.h>
+ #include <bpf/WaitForProgsLoaded.h>
+@@ -305,6 +306,10 @@ static inline void waitForBpf() {
+ }
+ 
+ Result<void> BpfHandler::init(const char* cg2_path) {
++    if (!base::GetBoolProperty("ro.kernel.ebpf.supported", true)) {
++        ALOGW("eBPF not supported (ro.kernel.ebpf.supported=false); skipping BpfHandler::init.");
++        return {};
++    }
+     // This wait is effectively a no-op on U QPR3+ devices (as netd starts
+     // *after* the synchronous 'exec_start bpfloader' which calls NetBpfLoad)
+     // but checking for U QPR3 is hard.
+@@ -530,7 +535,9 @@ bool BpfHandler::hasUpdateDeviceStatsPermission(uid_t uid) {
+ }
+ 
+ int BpfHandler::tagSocket(int sockFd, uint32_t tag, uid_t chargeUid, uid_t realUid) {
+-    if (!mCookieTagMap.isValid()) return -EPERM;
++    if (!mCookieTagMap.isValid()) {
++        return base::GetBoolProperty("ro.kernel.ebpf.supported", true) ? -EPERM : 0;
++    }
+ 
+     if (chargeUid != realUid && !hasUpdateDeviceStatsPermission(realUid)) return -EPERM;
+ 
+@@ -639,7 +646,9 @@ int BpfHandler::untagSocket(int sockFd) {
+     uint64_t sock_cookie = getSocketCookie(sockFd);
+     if (!sock_cookie) return -errno;
+ 
+-    if (!mCookieTagMap.isValid()) return -EPERM;
++    if (!mCookieTagMap.isValid()) {
++        return base::GetBoolProperty("ro.kernel.ebpf.supported", true) ? -EPERM : 0;
++    }
+     Result<void> res = mCookieTagMap.deleteValue(sock_cookie);
+     if (!res.ok()) {
+         const int err = res.error().code();
+diff --git a/staticlibs/device/com/android/net/module/util/BpfBitmap.java b/staticlibs/device/com/android/net/module/util/BpfBitmap.java
+index 8f45c65..dee562a 100644
+--- a/staticlibs/device/com/android/net/module/util/BpfBitmap.java
++++ b/staticlibs/device/com/android/net/module/util/BpfBitmap.java
+@@ -38,6 +38,7 @@ public class BpfBitmap {
+ 
+     private final BpfMap<Struct.S32, Struct.S64> mBpfMap;
+     private final int mMapFd;
++    private final java.util.BitSet mFallbackBits;
+ 
+     /**
+      * Create a BpfBitmap map wrapper with "path" of filesystem.
+@@ -47,6 +48,7 @@ public class BpfBitmap {
+     public BpfBitmap(@NonNull String path) throws ErrnoException {
+         mBpfMap = new BpfMap<>(path, Struct.S32.class, Struct.S64.class);
+         mMapFd = mBpfMap.getFd();
++        mFallbackBits = (mMapFd < 0) ? new java.util.BitSet() : null;
+     }
+ 
+     // Returns > 0 if bit is set, 0 if not set, < 0 on error (negative errno).
+@@ -64,6 +66,9 @@ public class BpfBitmap {
+      */
+     public boolean get(int index) throws ErrnoException  {
+         if (index < 0) return false;
++        if (mFallbackBits != null) {
++            synchronized (mFallbackBits) { return mFallbackBits.get(index); }
++        }
+ 
+         final int ret = nativeGet(mMapFd, index);
+         if (ret < 0) {
+@@ -80,6 +85,10 @@ public class BpfBitmap {
+      */
+     public void set(int index, boolean set) throws ErrnoException {
+         if (index < 0) throw new IllegalArgumentException("Index out of bounds.");
++        if (mFallbackBits != null) {
++            synchronized (mFallbackBits) { mFallbackBits.set(index, set); }
++            return;
++        }
+ 
+         final int ret = nativeSet(mMapFd, index, set);
+         if (ret < 0) {
+@@ -111,6 +120,10 @@ public class BpfBitmap {
+      * @throws ErrnoException if updating entry to 0 fails.
+      */
+     public void clear() throws ErrnoException {
++        if (mFallbackBits != null) {
++            synchronized (mFallbackBits) { mFallbackBits.clear(); }
++            return;
++        }
+         mBpfMap.forEach((key, value) -> {
+             mBpfMap.updateEntry(key, new Struct.S64(0));
+         });
+@@ -120,6 +133,9 @@ public class BpfBitmap {
+      * Checks if all bitmap values are 0.
+      */
+     public boolean isEmpty() throws ErrnoException {
++        if (mFallbackBits != null) {
++            synchronized (mFallbackBits) { return mFallbackBits.isEmpty(); }
++        }
+         Struct.S32 key = mBpfMap.getFirstKey();
+         while (key != null) {
+             Struct.S64 val = mBpfMap.getValue(key);
+diff --git a/staticlibs/device/com/android/net/module/util/BpfMap.java b/staticlibs/device/com/android/net/module/util/BpfMap.java
+index 5488706..734f98d 100644
+--- a/staticlibs/device/com/android/net/module/util/BpfMap.java
++++ b/staticlibs/device/com/android/net/module/util/BpfMap.java
+@@ -64,7 +64,12 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
+     private static final int BPF_NOEXIST = 1;
+     private static final int BPF_EXIST = 2;
+ 
+-    private final ParcelFileDescriptor mMapFd;
++    private static final boolean sEbpfSupported = nativeIsEbpfSupported();
++    private static final ConcurrentHashMap<String, ConcurrentHashMap<Struct, Struct>>
++            sFallbackMaps = new ConcurrentHashMap<>();
++
++    @Nullable private final ParcelFileDescriptor mMapFd;
++    @Nullable private final ConcurrentHashMap<K, V> mFallbackMap;
+     private final Class<K> mKeyClass;
+     private final Class<V> mValueClass;
+     private final int mKeySize;
+@@ -72,7 +77,7 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
+ 
+     // The following is (ab)used by BpfBitmap.java
+     /* package */ int getFd() {
+-        return mMapFd.getFd();
++        return mMapFd == null ? -1 : mMapFd.getFd();
+     }
+ 
+     private static ConcurrentHashMap<Pair<String, Integer>, ParcelFileDescriptor> sFdCache =
+@@ -124,6 +129,16 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
+         mValueClass = value;
+         mKeySize = Struct.getSize(key);
+         mValueSize = Struct.getSize(value);
++        if (!sEbpfSupported) {
++            Objects.requireNonNull(path);
++            mMapFd = null;
++            @SuppressWarnings("unchecked")
++            ConcurrentHashMap<K, V> fallback = (ConcurrentHashMap<K, V>) (ConcurrentHashMap<?, ?>)
++                    sFallbackMaps.computeIfAbsent(path, k -> new ConcurrentHashMap<>());
++            mFallbackMap = fallback;
++            return;
++        }
++        mFallbackMap = null;
+         mMapFd = cachedBpfFdGet(path, flag, mKeySize, mValueSize);
+     }
+ 
+@@ -144,6 +159,10 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
+      */
+     @Override
+     public void updateEntry(K key, V value) throws ErrnoException {
++        if (mFallbackMap != null) {
++            mFallbackMap.put(key, value);
++            return;
++        }
+         nativeWriteToMapEntry(mMapFd.getFd(), key.writeToBytes(), value.writeToBytes(), BPF_ANY);
+     }
+ 
+@@ -154,6 +173,12 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
+     @Override
+     public void insertEntry(K key, V value)
+             throws ErrnoException, IllegalStateException {
++        if (mFallbackMap != null) {
++            if (mFallbackMap.putIfAbsent(key, value) != null) {
++                throw new IllegalStateException(key + " already exists");
++            }
++            return;
++        }
+         try {
+             nativeWriteToMapEntry(mMapFd.getFd(), key.writeToBytes(), value.writeToBytes(),
+                     BPF_NOEXIST);
+@@ -171,6 +196,12 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
+     @Override
+     public void replaceEntry(K key, V value)
+             throws ErrnoException, NoSuchElementException {
++        if (mFallbackMap != null) {
++            if (mFallbackMap.replace(key, value) == null) {
++                throw new NoSuchElementException(key + " not found");
++            }
++            return;
++        }
+         try {
+             nativeWriteToMapEntry(mMapFd.getFd(), key.writeToBytes(), value.writeToBytes(),
+                     BPF_EXIST);
+@@ -190,6 +221,9 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
+     @Override
+     public boolean insertOrReplaceEntry(K key, V value)
+             throws ErrnoException {
++        if (mFallbackMap != null) {
++            return mFallbackMap.put(key, value) == null;
++        }
+         try {
+             nativeWriteToMapEntry(mMapFd.getFd(), key.writeToBytes(), value.writeToBytes(),
+                     BPF_NOEXIST);
+@@ -216,10 +250,24 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
+     /** Remove existing key from eBpf map. Return false if map was not modified. */
+     @Override
+     public boolean deleteEntry(K key) throws ErrnoException {
++        if (mFallbackMap != null) {
++            return mFallbackMap.remove(key) != null;
++        }
+         return nativeDeleteMapEntry(mMapFd.getFd(), key.writeToBytes());
+     }
+ 
+     private K getNextKeyInternal(@Nullable K key) throws ErrnoException {
++        if (mFallbackMap != null) {
++            if (mFallbackMap.isEmpty()) return null;
++            boolean returnNext = (key == null);
++            K first = null;
++            for (K k : mFallbackMap.keySet()) {
++                if (first == null) first = k;
++                if (returnNext) return k;
++                if (k.equals(key)) returnNext = true;
++            }
++            return returnNext ? null : first;
++        }
+         byte[] rawKey = new byte[mKeySize];
+ 
+         if (!nativeGetNextMapKey(mMapFd.getFd(),
+@@ -251,6 +299,7 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
+     @Override
+     public boolean containsKey(@NonNull K key) throws ErrnoException {
+         Objects.requireNonNull(key);
++        if (mFallbackMap != null) return mFallbackMap.containsKey(key);
+ 
+         byte[] rawValue = new byte[mValueSize];
+         return nativeFindMapEntry(mMapFd.getFd(), key.writeToBytes(), rawValue);
+@@ -260,6 +309,7 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
+     @Override
+     public V getValue(@NonNull K key) throws ErrnoException {
+         Objects.requireNonNull(key);
++        if (mFallbackMap != null) return mFallbackMap.get(key);
+ 
+         byte[] rawValue = new byte[mValueSize];
+         if (!nativeFindMapEntry(mMapFd.getFd(), key.writeToBytes(), rawValue)) return null;
+@@ -269,6 +319,7 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
+ 
+     /** Synchronize Kernel RCU */
+     public static void synchronizeKernelRCU() throws ErrnoException {
++        if (!sEbpfSupported) return;
+         final int err = nativeSynchronizeKernelRCU();
+         if (err != 0) {
+             final int errno = -err;
+@@ -276,6 +327,8 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
+         }
+     }
+ 
++    private static native boolean nativeIsEbpfSupported();
++
+     @FastNative
+     private static native int nativeBpfFdGet(String path, int mode, int keySize, int valueSize)
+             throws ErrnoException, NullPointerException;
+diff --git a/staticlibs/native/bpfmapjni/com_android_net_module_util_Bpf.cpp b/staticlibs/native/bpfmapjni/com_android_net_module_util_Bpf.cpp
+index 055caa2..91f531a 100644
+--- a/staticlibs/native/bpfmapjni/com_android_net_module_util_Bpf.cpp
++++ b/staticlibs/native/bpfmapjni/com_android_net_module_util_Bpf.cpp
+@@ -17,6 +17,10 @@
+ #include <errno.h>
+ #include <linux/pfkeyv2.h>
+ #include <stdint.h>
++#include <string.h>
++#ifdef __ANDROID__
++#include <sys/system_properties.h>
++#endif
+ #include <sys/socket.h>
+ #include <jni.h>
+ #include <nativehelper/JNIHelp.h>
+@@ -33,6 +37,17 @@ namespace android {
+ 
+ using ::android::base::unique_fd;
+ 
++static jboolean com_android_net_module_util_BpfMap_nativeIsEbpfSupported(JNIEnv *, jclass) {
++#ifdef __ANDROID__
++    char value[PROP_VALUE_MAX] = {0};
++    if (__system_property_get("ro.kernel.ebpf.supported", value) > 0 &&
++        strcmp(value, "false") == 0) {
++        return JNI_FALSE;
++    }
++#endif
++    return JNI_TRUE;
++}
++
+ static jint com_android_net_module_util_BpfMap_nativeBpfFdGet(JNIEnv *env, jclass clazz,
+         jstring path, jint mode, jint keySize, jint valueSize) {
+     ScopedUtfChars pathname(env, path);
+@@ -187,6 +202,8 @@ static jint com_android_net_module_util_BpfBitmap_nativeSet(jint fd, jint index,
+  */
+ static const JNINativeMethod gBpfMapMethods[] = {
+     /* name, signature, funcPtr */
++    { "nativeIsEbpfSupported", "()Z",
++        (void*) com_android_net_module_util_BpfMap_nativeIsEbpfSupported },
+     { "nativeBpfFdGet", "(Ljava/lang/String;III)I",
+         (void*) com_android_net_module_util_BpfMap_nativeBpfFdGet },
+     { "nativeWriteToMapEntry", "(I[B[BI)V",

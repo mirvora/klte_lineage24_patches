@@ -42,4 +42,10 @@ if [ -d "$TOP/vendor/gapps/arm" ]; then
   git -C "$TOP/vendor/gapps" apply "$HERE/patches/vendor_gapps/0001-arm-Unpack-gmssystem-EROFS-APEX-to-priv-app-for-legacy-kernels.patch"
 fi
 
+echo "==> Applying packages/modules/Connectivity no-eBPF fallback patch..."
+git -C "$TOP/packages/modules/Connectivity" apply "$HERE/patches/packages_modules_Connectivity/0001-Connectivity-Support-ro.kernel.ebpf.supported-false.patch"
+
+echo "==> Applying system/netd no-eBPF BandwidthController patch..."
+git -C "$TOP/system/netd" apply "$HERE/patches/system_netd/0001-netd-Skip-xt_bpf-iptables-rules-when-eBPF-unsupported.patch"
+
 echo "All klte LineageOS 24.0 patches applied cleanly."
