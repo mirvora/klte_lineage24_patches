@@ -506,6 +506,34 @@ index 5488706..734f98d 100644
      @FastNative
      private static native int nativeBpfFdGet(String path, int mode, int keySize, int valueSize)
              throws ErrnoException, NullPointerException;
+diff --git a/staticlibs/device/com/android/net/module/util/netlink/RtNetlinkAddressMessage.java b/staticlibs/device/com/android/net/module/util/netlink/RtNetlinkAddressMessage.java
+index 4846df7..2a71f61 100644
+--- a/staticlibs/device/com/android/net/module/util/netlink/RtNetlinkAddressMessage.java
++++ b/staticlibs/device/com/android/net/module/util/netlink/RtNetlinkAddressMessage.java
+@@ -129,15 +129,16 @@ public class RtNetlinkAddressMessage extends NetlinkMessage {
+         }
+ 
+         // The first 8 bits of flags are in the ifaddrmsg.
+-        addrMsg.mFlags = addrMsg.mIfaddrmsg.flags;
+-        // IFA_FLAGS. All the flags are in the IF_FLAGS attribute. This should always be present,
+-        // and will overwrite the flags set above.
++        addrMsg.mFlags = Byte.toUnsignedInt(addrMsg.mIfaddrmsg.flags);
++        // IFA_FLAGS (Linux 3.14+). Present on newer kernels and overwrites the 8-bit flags above;
++        // keep mIfaddrmsg.flags on older kernels that do not emit IFA_FLAGS.
+         byteBuffer.position(baseOffset);
+         nlAttr = StructNlAttr.findNextAttrOfType(IFA_FLAGS, byteBuffer);
+-        if (nlAttr == null) return null;
+-        final Integer value = nlAttr.getValueAsInteger();
+-        if (value == null) return null;
+-        addrMsg.mFlags = value;
++        if (nlAttr != null) {
++            final Integer value = nlAttr.getValueAsInteger();
++            if (value == null) return null;
++            addrMsg.mFlags = value;
++        }
+ 
+         return addrMsg;
+     }
 diff --git a/staticlibs/native/bpfmapjni/com_android_net_module_util_Bpf.cpp b/staticlibs/native/bpfmapjni/com_android_net_module_util_Bpf.cpp
 index 055caa2..91f531a 100644
 --- a/staticlibs/native/bpfmapjni/com_android_net_module_util_Bpf.cpp
