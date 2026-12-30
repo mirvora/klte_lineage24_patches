@@ -178,6 +178,39 @@ index 6641ef5..e3f9652 100644
      Result<void> res = mCookieTagMap.deleteValue(sock_cookie);
      if (!res.ok()) {
          const int err = res.error().code();
+diff --git a/framework/src/android/net/BpfNetMapsUtils.java b/framework/src/android/net/BpfNetMapsUtils.java
+index 1760fa7..1561c01 100644
+--- a/framework/src/android/net/BpfNetMapsUtils.java
++++ b/framework/src/android/net/BpfNetMapsUtils.java
+@@ -216,7 +216,7 @@ public class BpfNetMapsUtils {
+         final long match = getMatchByFirewallChain(chain);
+         try {
+             final U32 config = configurationMap.getValue(UID_RULES_CONFIGURATION_KEY);
+-            return (config.val & match) != 0;
++            return config != null && (config.val & match) != 0;
+         } catch (ErrnoException e) {
+             throw new ServiceSpecificException(e.errno,
+                     "Unable to get firewall chain status: " + Os.strerror(e.errno));
+@@ -270,7 +270,8 @@ public class BpfNetMapsUtils {
+         final long uidRuleConfig;
+         final long uidMatch;
+         try {
+-            uidRuleConfig = configurationMap.getValue(UID_RULES_CONFIGURATION_KEY).val;
++            final U32 config = configurationMap.getValue(UID_RULES_CONFIGURATION_KEY);
++            uidRuleConfig = (config != null) ? config.val : 0L;
+             final UidOwnerValue value = uidOwnerMap.getValue(new Struct.S32(uid));
+             uidMatch = (value != null) ? value.rule : 0L;
+         } catch (ErrnoException e) {
+@@ -366,7 +367,8 @@ public class BpfNetMapsUtils {
+         throwIfPreT("getDataSaverEnabled is not available on pre-T devices");
+ 
+         try {
+-            return dataSaverEnabledMap.getValue(DATA_SAVER_ENABLED_KEY).val == DATA_SAVER_ENABLED;
++            final U8 enabled = dataSaverEnabledMap.getValue(DATA_SAVER_ENABLED_KEY);
++            return enabled != null && enabled.val == DATA_SAVER_ENABLED;
+         } catch (ErrnoException e) {
+             throw new ServiceSpecificException(e.errno, "Unable to get data saver: "
+                     + Os.strerror(e.errno));
 diff --git a/service-t/native/libs/libnetworkstats/BpfNetworkStats.cpp b/service-t/native/libs/libnetworkstats/BpfNetworkStats.cpp
 index e2b6e1e..975515c 100644
 --- a/service-t/native/libs/libnetworkstats/BpfNetworkStats.cpp
@@ -295,6 +328,62 @@ index 70991eb..468d096 100644
      V("/sys/fs/bpf", S_IFDIR|S_ISVTX|0777, ROOT, ROOT, "fs_bpf", DIR);
  
      V("/sys/fs/bpf/net_shared", S_IFDIR|01777, ROOT, ROOT, "fs_bpf_net_shared", DIR);
+diff --git a/service/src/com/android/server/BpfNetMaps.java b/service/src/com/android/server/BpfNetMaps.java
+index c1a4799..f3e8978 100644
+--- a/service/src/com/android/server/BpfNetMaps.java
++++ b/service/src/com/android/server/BpfNetMaps.java
+@@ -1087,7 +1087,8 @@ public class BpfNetMaps {
+         try {
+             synchronized (sUidRulesConfigBpfMapLock) {
+                 final U32 config = sConfigurationMap.getValue(UID_RULES_CONFIGURATION_KEY);
+-                final long newConfig = enable ? (config.val | match) : (config.val & ~match);
++                final long curConfig = (config != null) ? config.val : 0L;
++                final long newConfig = enable ? (curConfig | match) : (curConfig & ~match);
+                 sConfigurationMap.updateEntry(UID_RULES_CONFIGURATION_KEY, new U32(newConfig));
+             }
+         } catch (ErrnoException e) {
+@@ -1371,8 +1372,9 @@ public class BpfNetMaps {
+ 
+         try {
+             synchronized (sCurrentStatsMapConfigLock) {
+-                final long config = sConfigurationMap.getValue(
+-                        CURRENT_STATS_MAP_CONFIGURATION_KEY).val;
++                final U32 configVal = sConfigurationMap.getValue(
++                        CURRENT_STATS_MAP_CONFIGURATION_KEY);
++                final long config = (configVal != null) ? configVal.val : STATS_SELECT_MAP_A;
+                 final long newConfig = (config == STATS_SELECT_MAP_A)
+                         ? STATS_SELECT_MAP_B : STATS_SELECT_MAP_A;
+                 sConfigurationMap.updateEntry(CURRENT_STATS_MAP_CONFIGURATION_KEY,
+@@ -2293,7 +2295,8 @@ public class BpfNetMaps {
+     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+     private void dumpOwnerMatchConfig(final IndentingPrintWriter pw) {
+         try {
+-            final long match = sConfigurationMap.getValue(UID_RULES_CONFIGURATION_KEY).val;
++            final U32 matchVal = sConfigurationMap.getValue(UID_RULES_CONFIGURATION_KEY);
++            final long match = (matchVal != null) ? matchVal.val : 0L;
+             pw.println("current ownerMatch configuration: " + match + " " + matchToString(match));
+         } catch (ErrnoException e) {
+             pw.println("Failed to read ownerMatch configuration: " + e);
+@@ -2302,7 +2305,8 @@ public class BpfNetMaps {
+ 
+     private void dumpCurrentStatsMapConfig(final IndentingPrintWriter pw) {
+         try {
+-            final long config = sConfigurationMap.getValue(CURRENT_STATS_MAP_CONFIGURATION_KEY).val;
++            final U32 configVal = sConfigurationMap.getValue(CURRENT_STATS_MAP_CONFIGURATION_KEY);
++            final long config = (configVal != null) ? configVal.val : STATS_SELECT_MAP_A;
+             final String currentStatsMap =
+                     (config == STATS_SELECT_MAP_A) ? "SELECT_MAP_A" : "SELECT_MAP_B";
+             pw.println("current statsMap configuration: " + config + " " + currentStatsMap);
+@@ -2313,7 +2317,8 @@ public class BpfNetMaps {
+ 
+     private void dumpDataSaverConfig(final IndentingPrintWriter pw) {
+         try {
+-            final short config = sDataSaverEnabledMap.getValue(DATA_SAVER_ENABLED_KEY).val;
++            final U8 configVal = sDataSaverEnabledMap.getValue(DATA_SAVER_ENABLED_KEY);
++            final short config = (configVal != null) ? configVal.val : DATA_SAVER_DISABLED;
+             // Any non-zero value converted from short to boolean is true by convention.
+             pw.println("sDataSaverEnabledMap: " + (config != DATA_SAVER_DISABLED));
+         } catch (ErrnoException e) {
 diff --git a/staticlibs/device/com/android/net/module/util/BpfBitmap.java b/staticlibs/device/com/android/net/module/util/BpfBitmap.java
 index 8f45c65..dee562a 100644
 --- a/staticlibs/device/com/android/net/module/util/BpfBitmap.java
