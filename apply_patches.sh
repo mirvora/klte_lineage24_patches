@@ -46,8 +46,15 @@ fi
 echo "==> Applying packages/modules/Connectivity no-eBPF fallback patch..."
 git -C "$TOP/packages/modules/Connectivity" apply "$HERE/patches/packages_modules_Connectivity/0001-Connectivity-Support-ro.kernel.ebpf.supported-false.patch"
 
-echo "==> Applying system/netd no-eBPF BandwidthController patch..."
+echo "==> Applying system/netd no-eBPF BandwidthController and netutils patches..."
 git -C "$TOP/system/netd" apply "$HERE/patches/system_netd/0001-netd-Skip-xt_bpf-iptables-rules-when-eBPF-unsupported.patch"
+git -C "$TOP/system/netd" apply "$HERE/patches/system_netd/0002-netutils_wrappers-Match-legacy-rmnet-interface-names.patch"
+
+echo "==> Applying hardware/ril RIL v6/v8/v9 compatibility patch..."
+git -C "$TOP/hardware/ril" apply "$HERE/patches/hardware_ril/0001-libril-Restore-support-for-RIL-v6-v8-and-v9-stacks.patch"
+
+echo "==> Applying hardware/lineage/interfaces radio@1.4-legacy empty-token patch..."
+git -C "$TOP/hardware/lineage/interfaces" apply "$HERE/patches/hardware_lineage_interfaces/0001-radio-1.4-legacy-Skip-empty-tokens-in-DelimitedStrTo.patch"
 
 echo "==> Applying art libartbase memfd_create patch..."
 git -C "$TOP/art" apply "$HERE/patches/art/0001-libartbase-Allow-memfd_create-on-kernels-with-backpo.patch"
