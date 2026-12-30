@@ -1,5 +1,5 @@
 diff --git a/daemon/usb.cpp b/daemon/usb.cpp
-index dedf9ac..2efee9b 100644
+index dedf9ac..57f1124 100644
 --- a/daemon/usb.cpp
 +++ b/daemon/usb.cpp
 @@ -32,6 +32,7 @@
@@ -10,7 +10,7 @@ index dedf9ac..2efee9b 100644
  #include <future>
  #include <memory>
  #include <mutex>
-@@ -722,6 +723,121 @@ struct UsbFfsConnection : public Connection {
+@@ -722,6 +723,123 @@ struct UsbFfsConnection : public Connection {
      static constexpr int kInterruptionSignal = SIGUSR1;
  };
  
@@ -89,7 +89,9 @@ index dedf9ac..2efee9b 100644
 +                p += r;
 +                len -= r;
 +            } else if (r == 0) {
-+                return false;
++                // USB bulk endpoints emit a zero-length packet after transfers that are
++                // exact multiples of max packet size; ignore ZLP instead of treating as EOF.
++                continue;
 +            } else if (errno == EINTR) {
 +                continue;
 +            } else {
@@ -132,7 +134,7 @@ index dedf9ac..2efee9b 100644
  static void usb_ffs_open_thread() {
      adb_thread_setname("usb ffs open");
  
-@@ -758,9 +874,17 @@ static void usb_ffs_open_thread() {
+@@ -758,9 +876,17 @@ static void usb_ffs_open_thread() {
          transport->name = "UsbFfs";
          std::promise<void> destruction_notifier;
          std::future<void> future = destruction_notifier.get_future();

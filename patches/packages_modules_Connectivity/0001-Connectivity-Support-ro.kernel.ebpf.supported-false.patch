@@ -507,17 +507,15 @@ index 5488706..734f98d 100644
      private static native int nativeBpfFdGet(String path, int mode, int keySize, int valueSize)
              throws ErrnoException, NullPointerException;
 diff --git a/staticlibs/device/com/android/net/module/util/netlink/RtNetlinkAddressMessage.java b/staticlibs/device/com/android/net/module/util/netlink/RtNetlinkAddressMessage.java
-index 4846df7..2a71f61 100644
+index 4846df7..b58a5d7 100644
 --- a/staticlibs/device/com/android/net/module/util/netlink/RtNetlinkAddressMessage.java
 +++ b/staticlibs/device/com/android/net/module/util/netlink/RtNetlinkAddressMessage.java
-@@ -129,15 +129,16 @@ public class RtNetlinkAddressMessage extends NetlinkMessage {
-         }
+@@ -130,14 +130,15 @@ public class RtNetlinkAddressMessage extends NetlinkMessage {
  
          // The first 8 bits of flags are in the ifaddrmsg.
--        addrMsg.mFlags = addrMsg.mIfaddrmsg.flags;
+         addrMsg.mFlags = addrMsg.mIfaddrmsg.flags;
 -        // IFA_FLAGS. All the flags are in the IF_FLAGS attribute. This should always be present,
 -        // and will overwrite the flags set above.
-+        addrMsg.mFlags = Byte.toUnsignedInt(addrMsg.mIfaddrmsg.flags);
 +        // IFA_FLAGS (Linux 3.14+). Present on newer kernels and overwrites the 8-bit flags above;
 +        // keep mIfaddrmsg.flags on older kernels that do not emit IFA_FLAGS.
          byteBuffer.position(baseOffset);
