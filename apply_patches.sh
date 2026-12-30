@@ -34,8 +34,9 @@ cp "$HERE/patches/hardware_samsung/mkbootimg.mk" "$TOP/hardware/samsung/mkbootim
 echo "==> Applying device/qcom/sepolicy-legacy-um patch..."
 git -C "$TOP/device/qcom/sepolicy-legacy-um" apply "$HERE/patches/device_qcom_sepolicy-legacy-um/0001-sepolicy-legacy-um-Enable-msm8974-platform.patch"
 
-echo "==> Applying system/core cgroup v1 fallback patch..."
+echo "==> Applying system/core patches..."
 git -C "$TOP/system/core" apply "$HERE/patches/system_core/0001-libprocessgroup-Fall-back-to-cgroup-v1-when-cgroup2-missing.patch"
+git -C "$TOP/system/core" apply "$HERE/patches/system_core/0002-tombstoned-Fall-back-when-O_TMPFILE-is-unsupported.patch"
 
 if [ -d "$TOP/vendor/gapps/arm" ]; then
   echo "==> Applying vendor/gapps arm EROFS APEX unpack patch..."
