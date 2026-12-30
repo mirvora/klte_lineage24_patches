@@ -115,6 +115,123 @@ index 6641ef5..e3f9652 100644
      Result<void> res = mCookieTagMap.deleteValue(sock_cookie);
      if (!res.ok()) {
          const int err = res.error().code();
+diff --git a/service-t/native/libs/libnetworkstats/BpfNetworkStats.cpp b/service-t/native/libs/libnetworkstats/BpfNetworkStats.cpp
+index e2b6e1e..975515c 100644
+--- a/service-t/native/libs/libnetworkstats/BpfNetworkStats.cpp
++++ b/service-t/native/libs/libnetworkstats/BpfNetworkStats.cpp
+@@ -17,6 +17,9 @@
+ #include <inttypes.h>
+ #include <net/if.h>
+ #include <string.h>
++#ifdef __ANDROID__
++#include <sys/system_properties.h>
++#endif
+ #include <unordered_set>
+ 
+ #include <utils/Log.h>
+@@ -40,6 +43,17 @@ namespace bpf {
+ 
+ using base::Result;
+ 
++static bool isEbpfSupported() {
++#ifdef __ANDROID__
++    char value[PROP_VALUE_MAX] = {0};
++    if (__system_property_get("ro.kernel.ebpf.supported", value) > 0 &&
++        strcmp(value, "false") == 0) {
++        return false;
++    }
++#endif
++    return true;
++}
++
+ BpfMapRW<uint32_t, IfaceValue>& getIfaceIndexNameMap() {
+     constexpr bool exclusive = true;
+     static BpfMapRW<uint32_t, IfaceValue> ifaceIndexNameMap(IFACE_INDEX_NAME_MAP_PATH, exclusive);
+@@ -99,7 +113,9 @@ void bpfRegisterIface(const char* iface) {
+     if (!ifindex) return;
+     IfaceValue ifname = {};
+     strlcpy(ifname.name, iface, sizeof(ifname.name));
+-    getIfaceIndexNameMap().writeValue(ifindex, ifname, BPF_ANY);
++    if (isEbpfSupported()) {
++        getIfaceIndexNameMap().writeValue(ifindex, ifname, BPF_ANY);
++    }
+     updateCache(ifindex, ifname);
+ }
+ 
+@@ -115,6 +131,7 @@ int bpfGetUidStatsInternal(uid_t uid, StatsValue* stats,
+ }
+ 
+ int bpfGetUidStats(uid_t uid, StatsValue* stats) {
++    if (!isEbpfSupported()) { *stats = {}; return 0; }
+     static BpfMapRO<uint32_t, StatsValue> appUidStatsMap(APP_UID_STATS_MAP_PATH);
+     return bpfGetUidStatsInternal(uid, stats, appUidStatsMap);
+ }
+@@ -170,6 +187,7 @@ int bpfGetIfaceStatsInternal(const char* iface, StatsValue* stats,
+ }
+ 
+ int bpfGetIfaceStats(const char* iface, StatsValue* stats) {
++    if (!isEbpfSupported()) { *stats = {}; return 0; }
+     return bpfGetIfaceStatsInternal(iface, stats, getIfaceStatsMap(), ifindex2name);
+ }
+ 
+@@ -185,6 +203,7 @@ int bpfGetIfIndexStatsInternal(uint32_t ifindex, StatsValue* stats,
+ }
+ 
+ int bpfGetIfIndexStats(int ifindex, StatsValue* stats) {
++    if (!isEbpfSupported()) { *stats = {}; return 0; }
+     return bpfGetIfIndexStatsInternal(ifindex, stats, getIfaceStatsMap());
+ }
+ 
+@@ -253,6 +272,7 @@ int parseBpfNetworkStatsDetailInternal(std::vector<stats_line>& lines,
+ }
+ 
+ int parseBpfNetworkStatsDetail(std::vector<stats_line>* lines) {
++    if (!isEbpfSupported()) return 0;
+     static BpfMapRO<uint32_t, uint32_t> configurationMap(CONFIGURATION_MAP_PATH);
+     static BpfMap<StatsKey, StatsValue> statsMapA(STATS_MAP_A_PATH);
+     static BpfMap<StatsKey, StatsValue> statsMapB(STATS_MAP_B_PATH);
+@@ -317,6 +337,7 @@ int parseBpfNetworkStatsDevInternal(std::vector<stats_line>& lines,
+ }
+ 
+ int parseBpfNetworkStatsDev(std::vector<stats_line>* lines) {
++    if (!isEbpfSupported()) return 0;
+     return parseBpfNetworkStatsDevInternal(*lines, getIfaceStatsMap(), ifindex2name);
+ }
+ 
+diff --git a/service/jni/com_android_server_connectivity_ClatCoordinator.cpp b/service/jni/com_android_server_connectivity_ClatCoordinator.cpp
+index 70991eb..468d096 100644
+--- a/service/jni/com_android_server_connectivity_ClatCoordinator.cpp
++++ b/service/jni/com_android_server_connectivity_ClatCoordinator.cpp
+@@ -30,6 +30,10 @@
+ #include <sys/types.h>
+ #include <sys/wait.h>
+ #include <sys/xattr.h>
++#include <string.h>
++#ifdef __ANDROID__
++#include <sys/system_properties.h>
++#endif
+ #include <string>
+ #include <unistd.h>
+ 
+@@ -113,6 +117,18 @@ static void verifyClatPerms() {
+     // Clat BPF was only mainlined during T.
+     if (!modules::sdklevel::IsAtLeastT()) return;
+ 
++#ifdef __ANDROID__
++    {
++        char prop_val[PROP_VALUE_MAX] = {0};
++        if (__system_property_get("ro.kernel.ebpf.supported", prop_val) > 0 &&
++            strcmp(prop_val, "false") == 0) {
++            ALOGW("eBPF not supported (ro.kernel.ebpf.supported=false); skipping Clat BPF checks.");
++            if (fatal) abort();
++            return;
++        }
++    }
++#endif
++
+     V("/sys/fs/bpf", S_IFDIR|S_ISVTX|0777, ROOT, ROOT, "fs_bpf", DIR);
+ 
+     V("/sys/fs/bpf/net_shared", S_IFDIR|01777, ROOT, ROOT, "fs_bpf_net_shared", DIR);
 diff --git a/staticlibs/device/com/android/net/module/util/BpfBitmap.java b/staticlibs/device/com/android/net/module/util/BpfBitmap.java
 index 8f45c65..dee562a 100644
 --- a/staticlibs/device/com/android/net/module/util/BpfBitmap.java
