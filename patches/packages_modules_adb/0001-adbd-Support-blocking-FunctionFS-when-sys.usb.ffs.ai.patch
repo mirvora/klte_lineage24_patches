@@ -1,0 +1,155 @@
+diff --git a/daemon/usb.cpp b/daemon/usb.cpp
+index dedf9ac..2efee9b 100644
+--- a/daemon/usb.cpp
++++ b/daemon/usb.cpp
+@@ -32,6 +32,7 @@
+ 
+ #include <algorithm>
+ #include <array>
++#include <atomic>
+ #include <future>
+ #include <memory>
+ #include <mutex>
+@@ -722,6 +723,121 @@ struct UsbFfsConnection : public Connection {
+     static constexpr int kInterruptionSignal = SIGUSR1;
+ };
+ 
++
++struct BlockingUsbFfsConnection : public BlockingConnection {
++    BlockingUsbFfsConnection(unique_fd control, unique_fd read, unique_fd write,
++                             std::promise<void> destruction_notifier)
++        : destruction_notifier_(std::move(destruction_notifier)),
++          control_fd_(std::move(control)),
++          read_fd_(std::move(read)),
++          write_fd_(std::move(write)) {
++        VLOG(USB) << "BlockingUsbFfsConnection constructed";
++    }
++
++    ~BlockingUsbFfsConnection() override {
++        VLOG(USB) << "BlockingUsbFfsConnection being destroyed";
++        Close();
++        read_fd_.reset();
++        write_fd_.reset();
++        destruction_notifier_.set_value();
++    }
++
++    bool Read(apacket* packet) override {
++        if (!ReadFully(&packet->msg, sizeof(amessage))) {
++            return false;
++        }
++        if (packet->msg.data_length > MAX_PAYLOAD) {
++            LOG(ERROR) << "BlockingUsbFfsConnection: read overflow (" << packet->msg.data_length << ")";
++            return false;
++        }
++        packet->payload.resize(packet->msg.data_length);
++        if (packet->msg.data_length > 0 &&
++            !ReadFully(&packet->payload[0], packet->msg.data_length)) {
++            return false;
++        }
++        return true;
++    }
++
++    bool Write(apacket* packet) override {
++        if (!WriteFully(&packet->msg, sizeof(packet->msg))) {
++            return false;
++        }
++        if (packet->msg.data_length > 0 &&
++            !WriteFully(&packet->payload[0], packet->msg.data_length)) {
++            return false;
++        }
++        return true;
++    }
++
++    bool DoTlsHandshake(RSA*, std::string*) override { return false; }
++
++    void Close() override {
++        std::lock_guard<std::mutex> lock(close_mutex_);
++        if (closed_.exchange(true)) {
++            return;
++        }
++        if (read_fd_.ok()) {
++            ioctl(read_fd_.get(), FUNCTIONFS_CLEAR_HALT);
++        }
++        if (write_fd_.ok()) {
++            ioctl(write_fd_.get(), FUNCTIONFS_CLEAR_HALT);
++        }
++        control_fd_.reset();
++    }
++
++    void Reset() override { Close(); }
++
++  private:
++    bool ReadFully(void* buf, size_t len) {
++        char* p = static_cast<char*>(buf);
++        while (len > 0) {
++            if (closed_.load()) return false;
++            size_t chunk = std::min(len, kUsbReadSize);
++            ssize_t r = adb_read(read_fd_.get(), p, chunk);
++            if (r > 0) {
++                p += r;
++                len -= r;
++            } else if (r == 0) {
++                return false;
++            } else if (errno == EINTR) {
++                continue;
++            } else {
++                PLOG(ERROR) << "BlockingUsbFfsConnection: read failed";
++                return false;
++            }
++        }
++        return true;
++    }
++
++    bool WriteFully(const void* buf, size_t len) {
++        const char* p = static_cast<const char*>(buf);
++        while (len > 0) {
++            if (closed_.load()) return false;
++            size_t chunk = std::min(len, kUsbWriteSize);
++            ssize_t r = adb_write(write_fd_.get(), p, chunk);
++            if (r > 0) {
++                p += r;
++                len -= r;
++            } else if (r == 0) {
++                return false;
++            } else if (errno == EINTR) {
++                continue;
++            } else {
++                PLOG(ERROR) << "BlockingUsbFfsConnection: write failed";
++                return false;
++            }
++        }
++        return true;
++    }
++
++    std::promise<void> destruction_notifier_;
++    unique_fd control_fd_;
++    unique_fd read_fd_;
++    unique_fd write_fd_;
++    std::atomic<bool> closed_{false};
++    std::mutex close_mutex_;
++};
++
+ static void usb_ffs_open_thread() {
+     adb_thread_setname("usb ffs open");
+ 
+@@ -758,9 +874,17 @@ static void usb_ffs_open_thread() {
+         transport->name = "UsbFfs";
+         std::promise<void> destruction_notifier;
+         std::future<void> future = destruction_notifier.get_future();
+-        transport->SetConnection(std::make_unique<UsbFfsConnection>(
+-                std::move(control), std::move(bulk_out), std::move(bulk_in),
+-                std::move(destruction_notifier)));
++        if (android::base::GetBoolProperty("sys.usb.ffs.aio_compat", false)) {
++            LOG(INFO) << "Using blocking FunctionFS USB transport (sys.usb.ffs.aio_compat=1)";
++            transport->SetConnection(std::make_unique<BlockingConnectionAdapter>(
++                    std::make_unique<BlockingUsbFfsConnection>(
++                            std::move(control), std::move(bulk_out), std::move(bulk_in),
++                            std::move(destruction_notifier))));
++        } else {
++            transport->SetConnection(std::make_unique<UsbFfsConnection>(
++                    std::move(control), std::move(bulk_out), std::move(bulk_in),
++                    std::move(destruction_notifier)));
++        }
+         register_transport(transport);
+         future.wait();
+     }

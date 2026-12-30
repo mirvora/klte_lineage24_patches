@@ -52,4 +52,7 @@ git -C "$TOP/system/netd" apply "$HERE/patches/system_netd/0001-netd-Skip-xt_bpf
 echo "==> Applying art libartbase memfd_create patch..."
 git -C "$TOP/art" apply "$HERE/patches/art/0001-libartbase-Allow-memfd_create-on-kernels-with-backpo.patch"
 
+echo "==> Applying packages/modules/adb blocking FunctionFS patch..."
+git -C "$TOP/packages/modules/adb" apply "$HERE/patches/packages_modules_adb/0001-adbd-Support-blocking-FunctionFS-when-sys.usb.ffs.ai.patch"
+
 echo "All klte LineageOS 24.0 patches applied cleanly."
