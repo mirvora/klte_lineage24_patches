@@ -55,4 +55,17 @@ git -C "$TOP/art" apply "$HERE/patches/art/0001-libartbase-Allow-memfd_create-on
 echo "==> Applying packages/modules/adb blocking FunctionFS patch..."
 git -C "$TOP/packages/modules/adb" apply "$HERE/patches/packages_modules_adb/0001-adbd-Support-blocking-FunctionFS-when-sys.usb.ffs.ai.patch"
 
+echo "==> Applying frameworks/av Camera HALv1 restoration patches..."
+git -C "$TOP/frameworks/av" apply "$HERE/patches/frameworks_av/0001-Camera-Restore-camera-HALv1-support-in-AOSP-16-QPR2-.patch"
+git -C "$TOP/frameworks/av" apply "$HERE/patches/frameworks_av/0002-CameraService-Add-supportsCameraApi-method-to-check-.patch"
+git -C "$TOP/frameworks/av" apply "$HERE/patches/frameworks_av/0003-camera-Don-t-segfault-if-we-get-a-NULL-parameter.patch"
+git -C "$TOP/frameworks/av" apply "$HERE/patches/frameworks_av/0004-camera-Build-the-legacy-HAL1-path-on-lineage-24.0.patch"
+
+echo "==> Applying frameworks/base Camera HALv1 and splice fallback patches..."
+git -C "$TOP/frameworks/base" apply "$HERE/patches/frameworks_base/0001-Camera-Restore-camera-HALv1-support-in-AOSP-16-2-2.patch"
+git -C "$TOP/frameworks/base" apply "$HERE/patches/frameworks_base/0002-Camera-Update-legacy-camera-handling-and-support-for.patch"
+git -C "$TOP/frameworks/base" apply "$HERE/patches/frameworks_base/0003-CameraManager-Update-supportsCamera2ApiLocked-to-thr.patch"
+git -C "$TOP/frameworks/base" apply "$HERE/patches/frameworks_base/0004-camera2-legacy-Implement-the-new-ICameraDeviceUser-m.patch"
+git -C "$TOP/frameworks/base" apply "$HERE/patches/frameworks_base/0005-FileUtils-Fall-back-to-a-userspace-copy-when-splice-.patch"
+
 echo "All klte LineageOS 24.0 patches applied cleanly."
