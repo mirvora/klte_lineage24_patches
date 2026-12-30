@@ -1,3 +1,47 @@
+diff --git a/bpf/dns_helper/DnsHelper.cpp b/bpf/dns_helper/DnsHelper.cpp
+index 3372908..4a8924a 100644
+--- a/bpf/dns_helper/DnsHelper.cpp
++++ b/bpf/dns_helper/DnsHelper.cpp
+@@ -15,13 +15,30 @@
+  */
+ 
+ #include <errno.h>
++#include <string.h>
++#ifdef __ANDROID__
++#include <sys/system_properties.h>
++#endif
+ 
+ #include "DnsBpfHelper.h"
+ #include "DnsHelperPublic.h"
+ 
+ static android::net::DnsBpfHelper sDnsBpfHelper;
+ 
++static bool isEbpfSupported() {
++#ifdef __ANDROID__
++  char value[PROP_VALUE_MAX] = {0};
++  if (__system_property_get("ro.kernel.ebpf.supported", value) > 0 &&
++      strcmp(value, "false") == 0) {
++    return false;
++  }
++#endif
++  return true;
++}
++
+ int ADnsHelper_init() {
++  if (!isEbpfSupported()) return 0;
++
+   auto result = sDnsBpfHelper.init();
+   if (!result.ok()) return -result.error().code();
+ 
+@@ -29,6 +46,8 @@ int ADnsHelper_init() {
+ }
+ 
+ int ADnsHelper_isUidNetworkingBlocked(uid_t uid, bool metered) {
++  if (!isEbpfSupported()) return 0;
++
+   auto result = sDnsBpfHelper.isUidNetworkingBlocked(uid, metered);
+   if (!result.ok()) return -result.error().code();
+ 
 diff --git a/bpf/loader/NetBpfLoad.cpp b/bpf/loader/NetBpfLoad.cpp
 index efd142b..4e1d98b 100644
 --- a/bpf/loader/NetBpfLoad.cpp
