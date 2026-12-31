@@ -74,5 +74,6 @@ git -C "$TOP/frameworks/base" apply "$HERE/patches/frameworks_base/0002-Camera-U
 git -C "$TOP/frameworks/base" apply "$HERE/patches/frameworks_base/0003-CameraManager-Update-supportsCamera2ApiLocked-to-thr.patch"
 git -C "$TOP/frameworks/base" apply "$HERE/patches/frameworks_base/0004-camera2-legacy-Implement-the-new-ICameraDeviceUser-m.patch"
 git -C "$TOP/frameworks/base" apply "$HERE/patches/frameworks_base/0005-FileUtils-Fall-back-to-a-userspace-copy-when-splice-.patch"
+git -C "$TOP/frameworks/base" apply "$HERE/patches/frameworks_base/0006-camera2-Initialise-and-null-guard-multiResConcurrent.patch"
 
 echo "All klte LineageOS 24.0 patches applied cleanly."
